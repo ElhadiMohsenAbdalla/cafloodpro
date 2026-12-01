@@ -1,0 +1,68 @@
+/*
+
+Copyright (c) 2026 Centre for Water Systems,
+                   University of Exeter
+
+This file is part of cafloodpro.
+
+cafloodpro is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <http://www.gnu.org/licenses/>
+*/
+
+// Apply to the water depth the exchange of one sewer node over one
+// surface time step.
+
+// The depth is signed. A positive value is water returned from the
+// sewer to the surface and a negative value is water drained from the
+// surface into the sewer, so the drainage and the surcharge are the
+// same operation and there is one kernel for both.
+
+// The depth is computed by SewerManager from the difference between
+// the water level on the surface and the head in the node, and is
+// already bounded by the limiters of the exchange. This kernel only
+// applies it.
+
+// It is executed over the domain of one node, which is a single cell.
+// The cell is validated when the coupling is initialised, so there is
+// no test on the mask here.
+
+// ATTENTION, the depth is held at zero when the exchange would take
+// more water than the cell holds. That cannot happen while the drain
+// fraction of the exchange is at or below one, and if it does the
+// volume removed on the surface no longer matches the volume given to
+// the sewer model. The mass balance of the coupling reports it.
+
+
+CA_FUNCTION applyExchange(CA_GRID grid, CA_CELLBUFF_REAL_IO WD,
+			  CA_GLOB_REAL_I delta)
+{
+  // Initialise the grid
+  CA_GRID_INIT(grid);
+
+  // Nothing to exchange.
+  if(delta == 0.0)
+    return;
+
+  // Retrieve the water depth of the main cell.
+  CA_REAL wd = caReadCellBuffReal(grid,WD,0);
+
+  // Add the exchange, which is negative when the water drains into
+  // the sewer.
+  CA_REAL wdnew = wd + delta;
+
+  // The depth cannot become negative.
+  if(wdnew < 0.0)
+    wdnew = 0.0;
+
+  caWriteCellBuffReal(grid,WD,wdnew);
+}

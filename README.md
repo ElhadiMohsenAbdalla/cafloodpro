@@ -1,93 +1,176 @@
-# caddies-cafloodpro-opensource
+# cafloodpro
+
+A 2D surface flood model built on the CAAPI cellular automata framework,
+with an optional coupling to a 1D sewer model.
+
+The surface model is CAFlood. It solves the flow over a raster terrain
+with a weighted cellular automaton and an adaptive time step. The
+coupling is CAF-SWMM. It exchanges water, and optionally pollutant,
+between the surface and a sewer model at the position of each manhole.
+
+The coupling is off by default. Without it the program is the surface
+model on its own and behaves as it did before the coupling was added.
 
 
+## Building
 
-## Getting started
+The project is an application of the CAAPI framework and is configured
+from the top level of that framework rather than from this directory.
+CMake picks the implementation, which decides whether the CA functions
+are compiled for the CPU with OpenMP or for a device with OpenCL.
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+The application is built as C++14, which is raised for this target
+alone in its CMakeLists.txt. The framework sets C++11 for everything
+else and nothing outside the application is affected.
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
+Two options belong to this application.
 
-## Add your files
+    ENABLE_SWMM6        build the OpenSWMM 6 engine as well as SWMM 5.
+                        Off by default, since the OpenSWMM 6 library is
+                        only distributed for Windows.
 
-- [ ] [Create](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#create-a-file) or [upload](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#upload-a-file) files
-- [ ] [Add files using the command line](https://docs.gitlab.com/ee/gitlab-basics/add-file.html#add-a-file-using-the-command-line) or push an existing Git repository with the following command:
+    CAFSWMM_KERNEL_EXCHANGE
+                        apply the exchange through a CA function
+                        instead of writing the buffer directly. Needed
+                        by the OpenCL implementation, see Devices.
 
-```
-cd existing_repo
-git remote add origin https://git.exeter.ac.uk/caddies/caddies-cafloodpro-opensource.git
-git branch -M main
-git push -uf origin main
-```
+    CAAPI_GDAL_OPTION   read and write raster formats through GDAL.
 
-## Integrate with your tools
+The SWMM 5 library is in extern and is linked on both Windows and
+Linux. On Windows swmm5.dll and the Microsoft OpenMP runtime it was
+built against are copied next to the executable after the build. On
+Linux libswmm5.so is linked by its path, so the build tree finds it
+without any further setting.
 
-- [ ] [Set up project integrations](https://git.exeter.ac.uk/caddies/caddies-cafloodpro-opensource/-/settings/integrations)
+OpenSWMM 6 is distributed for Windows only. Asking for it elsewhere is
+refused with a warning and the build goes on with SWMM 5.
 
-## Collaborate with your team
 
-- [ ] [Invite team members and collaborators](https://docs.gitlab.com/ee/user/project/members/)
-- [ ] [Create a new merge request](https://docs.gitlab.com/ee/user/project/merge_requests/creating_merge_requests.html)
-- [ ] [Automatically close issues from merge requests](https://docs.gitlab.com/ee/user/project/issues/managing_issues.html#closing-issues-automatically)
-- [ ] [Enable merge request approvals](https://docs.gitlab.com/ee/user/project/merge_requests/approvals/)
-- [ ] [Set auto-merge](https://docs.gitlab.com/ee/user/project/merge_requests/merge_when_pipeline_succeeds.html)
+## Running
 
-## Test and Deploy
+The program takes a setup file in CSV form, one parameter per row. The
+rows that the coupling adds are listed by the program itself, with a
+short description of each, and they are all optional. A setup file with
+none of them runs the surface model alone.
 
-Use the built-in continuous integration in GitLab.
+The coupling is switched on with
 
-- [ ] [Get started with GitLab CI/CD](https://docs.gitlab.com/ee/ci/quick_start/index.html)
-- [ ] [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/ee/user/application_security/sast/)
-- [ ] [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/ee/topics/autodevops/requirements.html)
-- [ ] [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/ee/user/clusters/agent/)
-- [ ] [Set up protected environments](https://docs.gitlab.com/ee/ci/environments/protected_environments.html)
+    Include SWMM     , true
+    SWMM Version     , SWMM5
+    SWMM inp file    , network.inp
+    Coupling Period  , 1.0
 
-***
+The nodes are placed on the grid from the [COORDINATES] section of the
+input file of the sewer model, so the two models have to share a
+coordinate system. A node that falls outside the terrain is reported
+and dropped.
 
-# Editing this README
 
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
+## Source layout
 
-## Suggestions for a good README
+    src/common      command line, setup file and simulation store
+    src/caflood     surface model and its input and output managers
+    src/cafswmm     coupling with a sewer model
+    ca              CA functions of both models
+    config          device configuration files
+    extern          SWMM 5 and OpenSWMM 6 libraries
 
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
+The CA functions are kept in one directory because the build resolves
+them by name.
 
-## Name
-Choose a self-explaining name for your project.
 
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
+## How the coupling is put together
 
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
+ISwmmEngine declares everything the surface model needs from a sewer
+model and nothing more: the life cycle of a simulation, the properties
+and the state of a node, and the pollutant. Two engines implement it.
+Swmm5Engine drives EPA SWMM 5 through its toolkit and Swmm6Engine
+drives OpenSWMM 6. A third sewer model can be added without touching
+anything else.
 
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
+FootprintBuilder reads the position of each node and finds the cell of
+the surface grid that it sits on, together with the geometry of the
+inlet and of the manhole.
 
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
+SewerManager computes the exchange. The direction follows the sign of
 
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
+    dH = (water level on the surface) - (head in the sewer node)
 
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
+so the water drains into the sewer where the surface is higher and is
+returned where the node is higher. It is one law and it is continuous
+through dH = 0. The discharge is the smaller of a weir law and an
+orifice law, and several limiters keep it stable: the exchange cannot
+take more water than the cell holds, cannot return more than the node
+holds or more than the network has been given, and cannot move more in
+one step than the volume that would level the two heads.
 
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
+CouplingController keeps the two models on the same clock. The surface
+model runs with its own adaptive time step and the sewer model is
+advanced once per coupling period. The volume exchanged at every
+surface step is accumulated per node and imposed on the sewer model as
+a lateral inflow when the window closes, so the two models only have to
+meet once per window.
 
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
+Everything the coupling moves is counted. At the end of a run it writes
+the volume drained, the volume returned, what was given to the sewer
+model, what is still owed, and the error of the closure between them.
 
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
 
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
+## Water quality
 
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
+The surface model carries a pollutant through buildup and wash-off,
+advection and dispersion, and first order decay, in BuildupWashoff.ca,
+pollutionTransport.ca and pollutantMassBalance.ca.
 
-## License
-For open source projects, say how it is licensed.
+The exchange of mass between the two models is written and the account
+of it is kept, but it is not connected yet. EPA SWMM 5 exposes no water
+quality in its toolkit, so the engine needs a small patch to the sewer
+model, and it is compiled only when CAFSWMM_SWMM5_QUALITY is defined.
+Without it the engine reports no quality support.
 
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+
+## Devices
+
+config/config_NVIDIA_GPU.csv and config/config_INTEL_CPU.csv give the
+work group size of the CA functions that run every step. A function
+that is not listed takes the default.
+
+The exchange writes the water depth of the cell of a node, and it can
+do that in two ways.
+
+By default it writes through the pointer of the buffer. That is the
+fastest way when the memory of the buffer is the memory of the host,
+which is the case for the simple and the OpenMP implementations, and
+it is what the coupling has always done.
+
+With CAFSWMM_KERNEL_EXCHANGE on it goes through the applyExchange CA
+function and reads the cells it needs through the point list of the
+buffer. That is slower on the host, because it is a call of a CA
+function over a single cell for each node, but it is the only way when
+the buffers live in the memory of a device. The OpenCL implementation
+has no conversion of a buffer to a pointer at all, so the option has to
+be on to build against it.
+
+    cmake -DCAFSWMM_KERNEL_EXCHANGE=ON ...
+
+The two paths were compared on a small coupled case of two manholes.
+They drain the same volume to within 0.03 %, which is the rounding of
+the single precision buffer, and the exchange costs 0.22 us per call
+through the pointer against 3.38 us through the CA function. The count
+of the surface steps differs by a few per cent, since the time step is
+adaptive and a difference of one ulp moves which cell binds it.
+
+ATTENTION, the pollutant is not exchanged under that option. The mass
+buffers of the surface are still read through their pointer, and
+initQuality() refuses and says so.
+
+The OpenCL implementation of the framework has an option for the
+events of the command queue, and it is on by default. The code behind
+it does not compile against the current headers, in this application
+or in any other, so the build needs
+
+    cmake -DCAAPI_OCL_EVENTS=disable ...
+
+## Licence
+
+GPL v3. See LICENSE.

@@ -1,0 +1,112 @@
+/*
+    
+Copyright (c) 2024 Centre for Water Systems,
+                   University of Exeter
+
+This file is part of cafloodpro.
+
+cafloodpro is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <http://www.gnu.org/licenses/>
+*/
+
+// Apply the mass that has crossed the edges to the cells, decay the
+// mass of the cell and recompute its concentration.
+
+// The mass that the transport kernel has written on the edges is
+// summed with the sign of the direction, so that what one cell loses
+// another gains and the mass over the domain is conserved.
+
+// The decay is of the first order over the time step. The
+// concentration follows from the mass and the volume of water of the
+// cell, and a cell with no water has no concentration.
+CA_FUNCTION pollutantMassBalance(
+    CA_GRID grid,
+    CA_CELLBUFF_REAL_IO Md,
+    CA_CELLBUFF_REAL_IO Ci,
+    CA_EDGEBUFF_REAL_I MTOT,
+    CA_CELLBUFF_REAL_I WD,
+    CA_CELLBUFF_STATE_I MASK,
+    CA_GLOB_REAL_I decay_k,
+    CA_GLOB_REAL_I dt)
+{
+    CA_GRID_INIT(grid);
+
+    CA_STATE mask = caReadCellBuffState(grid,MASK,0);
+
+    CA_STATE bit0 = caReadBitsState(mask,0,1);
+
+    if(bit0 == 0)
+        return;
+
+    CA_REAL md =
+        caReadCellBuffReal(grid,Md,0);
+
+    CA_REAL wd =
+        caReadCellBuffReal(grid,WD,0);
+
+    CA_REAL area =
+        caArea(grid,0);
+
+    CA_ARRAY_CREATE(grid, CA_REAL, MFLUX, caEdges+1);
+
+    caReadEdgeBuffRealEdgeArray(grid,MTOT,0,MFLUX);
+
+    //-------------------------------------
+    // Net mass exchange
+    //-------------------------------------
+
+    CA_REAL netMassFlux = 0.0;
+
+    for(int e=1; e<=caEdges; ++e)
+    {
+        if(e<=caUpdateEdges(grid))
+            netMassFlux += MFLUX[e];
+        else
+            netMassFlux -= MFLUX[e];
+    }
+
+    //-------------------------------------
+    // Mass update
+    //-------------------------------------
+
+    CA_REAL md_new =
+        md - netMassFlux;
+
+    //-------------------------------------
+    // First-order decay
+    //-------------------------------------
+
+    CA_REAL dt_days =
+        dt / (60.0 * 60.0 * 24.0);
+
+    md_new =
+        md_new *
+        caPowReal(
+            2.718281828459045,
+            -decay_k * dt_days);
+
+    if(md_new < 0.0)
+        md_new = 0.0;
+
+    //-------------------------------------
+    // Concentration update
+    //-------------------------------------
+
+    CA_REAL ci_new = 0.0;
+
+    if(wd > 1e-8)
+        ci_new = md_new/(wd*area);
+
+    caWriteCellBuffReal(grid,Md,md_new);
+    caWriteCellBuffReal(grid,Ci,ci_new);
+}

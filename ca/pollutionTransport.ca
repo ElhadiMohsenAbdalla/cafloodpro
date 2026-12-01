@@ -1,0 +1,155 @@
+/*
+    
+Copyright (c) 2024 Centre for Water Systems,
+                   University of Exeter
+
+This file is part of cafloodpro.
+
+cafloodpro is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <http://www.gnu.org/licenses/>
+*/
+
+// Compute the mass of pollutant that crosses the edges of a cell.
+
+// The flux has two parts. The advective part carries the
+// concentration of the cell that gives the water up, taken upwind from
+// the sign of the flux of water that the surface model has already
+// computed on the same edge. The dispersive part follows the gradient
+// of the concentration between the two cells.
+
+// The dispersion coefficient uses the relation of Elder,
+//     D = nu sqrt(g) n U h^(5/6)
+// with the velocity and the depth of the cell and the roughness read
+// from the table through the special bits of the mask.
+
+// The total mass of each edge is written for the mass balance, which
+// applies it to the cells afterwards. Nothing is written to the cells
+// here, so the two kernels can run over the domain in any order.
+CA_FUNCTION pollutionTransport(
+    CA_GRID grid,
+    CA_EDGEBUFF_REAL_IO Madv,
+    CA_EDGEBUFF_REAL_IO Mdis,
+    CA_EDGEBUFF_REAL_IO MTOT,
+    CA_CELLBUFF_REAL_I Ci,
+    CA_EDGEBUFF_REAL_I OUTF1,
+    CA_CELLBUFF_REAL_I V,
+    CA_CELLBUFF_REAL_I WD,
+    CA_CELLBUFF_STATE_I MASK,
+    CA_GLOB_REAL_I dispersion_nu,
+    CA_TABLE_REAL_I IROUGH,
+    CA_GLOB_STATE_I spos,
+    CA_GLOB_STATE_I epos,
+    CA_GLOB_REAL_I ignore_wd,
+    CA_GLOB_REAL_I dy,
+    CA_GLOB_REAL_I dt)
+{
+    CA_GRID_INIT(grid);
+
+    CA_STATE mask = caReadCellBuffState(grid,MASK,0);
+
+    CA_STATE bit0 = caReadBitsState(mask,0,1);
+
+    CA_REAL wdmain = caReadCellBuffReal(grid,WD,0);
+
+    if(bit0 == 0 || wdmain < ignore_wd)
+        return;
+
+    CA_REAL Vmain = caReadCellBuffReal(grid,V,0);
+
+    CA_REAL Cmain = caReadCellBuffReal(grid,Ci,0);
+
+    CA_STATE idx = caReadBitsState(mask,spos,epos);
+
+    CA_REAL irough = caReadTableReal(grid,IROUGH,idx);
+
+    CA_REAL n = 1.0 / irough;
+
+    // D = nu * sqrt(g)*n*U * h^(5/6)
+    CA_REAL Di =
+        dispersion_nu *
+        caPowReal(9.81, 0.5 ) *
+        n * caAbsReal(Vmain) * 
+        caPowReal(wdmain, 5.0/6.0);
+
+    CA_ARRAY_CREATE(grid, CA_REAL, CONC, caNeighbours+1);
+    CA_ARRAY_CREATE(grid, CA_REAL, WDN, caNeighbours+1);
+    CA_ARRAY_CREATE(grid, CA_REAL, PFLUXES, caEdges+1);
+
+    caReadCellBuffRealCellArray(grid,Ci,CONC);
+    caReadCellBuffRealCellArray(grid,WD,WDN);
+
+    caReadEdgeBuffRealEdgeArray(grid,OUTF1,0,PFLUXES);
+
+    for(int e=1; e<=caEdges; ++e)
+    {
+        CA_REAL flux;
+
+        if(e<=caUpdateEdges(grid))
+            flux = PFLUXES[e];
+        else
+            flux = -PFLUXES[e];
+
+        //-----------------------------------------
+        // Advective mass flux (upwind)
+        //-----------------------------------------
+
+        CA_REAL Madv_e;
+
+        if(flux > 0.0)
+            Madv_e = flux * Cmain;
+        else
+            Madv_e = flux * CONC[e];
+
+        //-----------------------------------------
+        // Dispersive mass flux
+        //-----------------------------------------
+
+        CA_REAL gradC =
+            (CONC[e] - Cmain) /
+            caDistance(grid,e);
+
+        CA_REAL hface =
+            0.5 * (wdmain + WDN[e]);
+
+        CA_REAL Mdis_e = 0.0;
+
+        if(hface > ignore_wd)
+        {
+            Mdis_e =
+                -Di *
+                gradC *
+                hface *
+                dy *
+                dt;
+        }
+
+        //-----------------------------------------
+        // Total interface mass transfer
+        //-----------------------------------------
+
+        CA_REAL Mtot_e = Madv_e + Mdis_e;
+
+        CA_REAL Madv_write = Madv_e;
+        CA_REAL Mdis_write = Mdis_e;
+        CA_REAL Mtot_write = Mtot_e;
+        if(e > caUpdateEdges(grid))
+        {
+            Madv_write = -Madv_write;
+            Mdis_write = -Mdis_write;
+            Mtot_write = -Mtot_write;
+        }
+        caWriteEdgeBuffReal(grid,Madv,e,Madv_write);
+        caWriteEdgeBuffReal(grid,Mdis,e,Mdis_write);
+        caWriteEdgeBuffReal(grid,MTOT,e,Mtot_write);
+    }
+}

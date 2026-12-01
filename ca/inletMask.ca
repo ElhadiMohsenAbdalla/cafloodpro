@@ -1,0 +1,80 @@
+/*
+    
+Copyright (c) 2024 Centre for Water Systems,
+                   University of Exeter
+
+This file is part of cafloodpro.
+
+cafloodpro is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <http://www.gnu.org/licenses/>
+*/
+
+// Build and normalise the masks that spread a quantity over the cells
+// of an inlet.
+
+// setMaskOnes() fills a mask, addIfNonzero() counts how many masks
+// cover each cell, and divideMaskByOverlap() divides a mask by that
+// count. A cell that belongs to more than one inlet then receives the
+// right share of each of them and the total over the domain is
+// preserved.
+
+CA_FUNCTION setMaskOnes(
+    CA_GRID grid,
+    CA_CELLBUFF_REAL_IO MASK
+)
+{
+    CA_GRID_INIT(grid);
+    caWriteCellBuffReal(grid, MASK, 1.0);
+}
+
+CA_FUNCTION addIfNonzero(
+    CA_GRID grid,
+    CA_CELLBUFF_REAL_IO countBuffer,
+    CA_CELLBUFF_REAL_I sourceMask
+)
+{
+    CA_GRID_INIT(grid);
+
+    CA_REAL src = caReadCellBuffReal(grid, sourceMask, 0);
+
+    if (src > 0.0)
+    {
+        CA_REAL cnt = caReadCellBuffReal(grid, countBuffer, 0);
+        caWriteCellBuffReal(grid, countBuffer, cnt + 1.0);
+    }
+}
+
+CA_FUNCTION divideMaskByOverlap(
+    CA_GRID grid,
+    CA_CELLBUFF_REAL_IO normalizedMask,
+    CA_CELLBUFF_REAL_I sourceMask,
+    CA_CELLBUFF_REAL_I overlapCount
+)
+{
+    CA_GRID_INIT(grid);
+
+    CA_REAL src = caReadCellBuffReal(grid, sourceMask, 0);
+    CA_REAL cnt = caReadCellBuffReal(grid, overlapCount, 0);
+
+    if (cnt > 0.0)
+    {
+        caWriteCellBuffReal(grid, normalizedMask, src / cnt);
+    }
+    else
+    {
+        caWriteCellBuffReal(grid, normalizedMask, 0.0);
+    }
+}
+
+
+

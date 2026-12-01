@@ -1,0 +1,123 @@
+/*
+    
+Copyright (c) 2024 Centre for Water Systems,
+                   University of Exeter
+
+This file is part of cafloodpro.
+
+cafloodpro is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <http://www.gnu.org/licenses/>
+*/
+
+// Compute the buildup and the wash-off of a pollutant on the surface.
+
+// The mass on the surface grows towards a maximum while the cell is
+// dry and is washed into the water once the cell drains. The two are
+// exclusive: the outflow of the cell decides which of them applies.
+
+// The buildup follows B = Bmax (1 - exp(-k t)). It is advanced by
+// inverting the curve for the time that matches the mass already on
+// the cell and then moving forward by the time step, which keeps the
+// mass continuous when the cell wets and dries again.
+
+// The wash-off follows W = k q^n B, with q the flow per unit width
+// taken from the fluxes on the edges of the cell. The mass it removes
+// is added to the mass dissolved or suspended in the water of the
+// cell, so nothing is created or lost between the two stores.
+CA_FUNCTION BuildupWashoff(CA_GRID grid, CA_CELLBUFF_REAL_IO Bu, 
+         CA_CELLBUFF_REAL_IO Md, 
+         CA_CELLBUFF_REAL_IO Ci, 
+         CA_EDGEBUFF_REAL_I OUTF1,
+         CA_CELLBUFF_REAL_I WD, 
+			   CA_CELLBUFF_STATE_I MASK, 
+			   CA_GLOB_REAL_I buildup_Bmax, 
+         CA_GLOB_REAL_I buildup_k,
+         CA_GLOB_REAL_I washoff_k,
+         CA_GLOB_REAL_I washoff_n,
+         CA_GLOB_REAL_I q_thresh,     
+			   CA_GLOB_REAL_I dt)
+{					       
+  // Initialise the grid
+  CA_GRID_INIT(grid);
+
+  // Read Mask.
+  CA_STATE mask  = caReadCellBuffState(grid,MASK,0);
+
+  // Retrieve the water depth of the main cell.
+  CA_REAL  wdmain = caReadCellBuffReal(grid,WD,0);
+
+  // Retrieve the current SURFACE built up mass of the main cell.
+  CA_REAL  Bmain = caReadCellBuffReal(grid,Bu,0);
+
+  // Retrieve the current active concentration of the main cell.
+  CA_REAL  Cmain = caReadCellBuffReal(grid,Ci,0);
+
+  // Retrieve the current Active mass dissolved or suspended in water of the main cell.
+  CA_REAL  Mmain = caReadCellBuffReal(grid,Md,0);
+
+  // Create the arrays which will contain the water fluxes on the edges.
+  CA_ARRAY_CREATE(grid, CA_REAL, FLUXES1, caEdges+1);
+
+  // Read the fluxes of the main cell.
+  caReadEdgeBuffRealEdgeArray(grid, OUTF1,0, FLUXES1);
+
+  CA_REAL total_out = 0.0;
+
+  for(int e=1; e<=caEdges; e++)
+  {
+      if(FLUXES1[e] > 0.0)
+          total_out += FLUXES1[e];
+  }
+  // Retrive the area of the main cell.
+  CA_REAL  area = caArea(grid,0);
+
+
+  // check based on outflow if it is buildup or washoff 
+
+  CA_REAL q_i = caMaxReal(0.0, total_out / (area * dt));
+
+  CA_REAL Bmain_updated = Bmain;
+  CA_REAL Mmain_updated = Mmain;
+  CA_REAL Cmain_updated = Cmain;
+
+  if(q_i > q_thresh) //	Branch A: Wet Weather -> Wash-off State 
+  {
+    CA_REAL W_i =Bmain * washoff_k * caPowReal(q_i, washoff_n);
+
+    CA_REAL dm_i =caMinReal(Bmain, W_i * dt);
+
+    Bmain_updated =caMaxReal(0.0, Bmain - dm_i);
+
+    Mmain_updated =Mmain + dm_i;
+    
+  } else {  //	Branch B: Dry weather, Low-Runoff -> Buildup state
+    CA_REAL bmain_norm = Bmain/ area;
+
+    CA_REAL frac = caMinReal(bmain_norm / buildup_Bmax, 0.999999);
+    CA_REAL t_pseudo = -(1.0/buildup_k) *  log(1.0 - frac);
+    CA_REAL dt_days = dt / (60.0 * 60.0 * 24.0);
+    CA_REAL t_new = t_pseudo + dt_days;
+    Bmain_updated = area * buildup_Bmax * (1.0 - caPowReal(2.718281828459045, -buildup_k * t_new));
+    Mmain_updated = Mmain; 
+  }
+
+  if(wdmain > 1e-8)
+    Cmain_updated = Mmain_updated/(area*wdmain);
+  else
+    Cmain_updated = 0.0;
+
+  caWriteCellBuffReal(grid,Bu,Bmain_updated);
+  caWriteCellBuffReal(grid,Ci,Cmain_updated);
+  caWriteCellBuffReal(grid,Md,Mmain_updated);
+
+}

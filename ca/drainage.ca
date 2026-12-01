@@ -1,0 +1,100 @@
+/*
+    
+Copyright (c) 2024 Centre for Water Systems,
+                   University of Exeter
+
+This file is part of cafloodpro.
+
+cafloodpro is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <http://www.gnu.org/licenses/>
+*/
+
+// Remove water from a cell at a constant rate, used to represent the
+// drainage of a surface into a system that is not modelled.
+
+// The rate is given per unit of time and the volume removed over the
+// time step is written out so that it can be accounted for. A cell
+// never gives up more water than it holds.
+
+// The masked version takes the fraction of the cell that drains from a
+// buffer, so that the drainage can be spread over several cells.
+
+CA_FUNCTION drainage(
+    CA_GRID grid,
+    CA_CELLBUFF_REAL_IO WD,
+    CA_CELLBUFF_REAL_IO VOL,
+    CA_GLOB_REAL_I k_in,
+    CA_GLOB_REAL_I dt,
+    CA_GLOB_REAL_I dx,
+    CA_GLOB_REAL_I dy
+)
+{
+    CA_GRID_INIT(grid);
+
+    CA_REAL wd = caReadCellBuffReal(grid, WD, 0);
+    if (wd <= 0.0)
+        return;
+    
+    CA_REAL remove = caMinReal(wd, k_in * dt);
+    caWriteCellBuffReal(grid, WD, wd - remove);
+    caWriteCellBuffReal(grid, VOL, remove * dx * dy);
+}
+
+
+
+CA_FUNCTION drainageMasked(
+    CA_GRID grid,
+    CA_CELLBUFF_REAL_IO WD,
+    CA_CELLBUFF_REAL_IO VOL,
+    CA_CELLBUFF_REAL_I MASK,
+    CA_GLOB_REAL_I removePerCell,
+    CA_GLOB_REAL_I dx,
+    CA_GLOB_REAL_I dy
+)
+{
+    CA_GRID_INIT(grid);
+
+    CA_REAL m = caReadCellBuffReal(grid, MASK, 0);
+    if (m <= 0.0)
+        return;
+
+    CA_REAL wd = caReadCellBuffReal(grid, WD, 0);
+    if (wd <= 0.0)
+        return;
+
+    CA_REAL remove = caMinReal(wd, removePerCell);
+
+    caWriteCellBuffReal(grid, WD, wd - remove);
+    caWriteCellBuffReal(grid, VOL, remove * dx * dy);
+}
+
+CA_FUNCTION exchangeMasked(
+    CA_GRID grid,
+    CA_CELLBUFF_REAL_IO WD,
+    CA_CELLBUFF_REAL_I MASK,
+    CA_GLOB_REAL_I dH
+)
+{
+    CA_GRID_INIT(grid);
+
+    CA_REAL m = caReadCellBuffReal(grid, MASK, 0);
+    if (m <= 0.0) return;
+
+    CA_REAL wd = caReadCellBuffReal(grid, WD, 0);
+
+    CA_REAL wd_new = wd + m * dH;
+
+    if (wd_new < 0.0) wd_new = 0.0;
+
+    caWriteCellBuffReal(grid, WD, wd_new);
+}

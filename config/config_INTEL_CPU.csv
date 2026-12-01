@@ -1,0 +1,10 @@
+Platform Name		, AMD
+Device Type		, CPU
+Device Number		, 0
+Device CU		, 0
+Warp Size		, 8
+
+# The exchange with the sewer runs over the single cell of a node, so
+# its range is one. Left out of this file it would take the warp size
+# in both directions and launch 1024 work items to write one cell.
+CA Function Range	, applyExchange, 1, 1
