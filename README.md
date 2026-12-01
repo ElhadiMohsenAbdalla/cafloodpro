@@ -128,49 +128,6 @@ quality in its toolkit, so the engine needs a small patch to the sewer
 model, and it is compiled only when CAFSWMM_SWMM5_QUALITY is defined.
 Without it the engine reports no quality support.
 
-
-## Devices
-
-config/config_NVIDIA_GPU.csv and config/config_INTEL_CPU.csv give the
-work group size of the CA functions that run every step. A function
-that is not listed takes the default.
-
-The exchange writes the water depth of the cell of a node, and it can
-do that in two ways.
-
-By default it writes through the pointer of the buffer. That is the
-fastest way when the memory of the buffer is the memory of the host,
-which is the case for the simple and the OpenMP implementations, and
-it is what the coupling has always done.
-
-With CAFSWMM_KERNEL_EXCHANGE on it goes through the applyExchange CA
-function and reads the cells it needs through the point list of the
-buffer. That is slower on the host, because it is a call of a CA
-function over a single cell for each node, but it is the only way when
-the buffers live in the memory of a device. The OpenCL implementation
-has no conversion of a buffer to a pointer at all, so the option has to
-be on to build against it.
-
-    cmake -DCAFSWMM_KERNEL_EXCHANGE=ON ...
-
-The two paths were compared on a small coupled case of two manholes.
-They drain the same volume to within 0.03 %, which is the rounding of
-the single precision buffer, and the exchange costs 0.22 us per call
-through the pointer against 3.38 us through the CA function. The count
-of the surface steps differs by a few per cent, since the time step is
-adaptive and a difference of one ulp moves which cell binds it.
-
-ATTENTION, the pollutant is not exchanged under that option. The mass
-buffers of the surface are still read through their pointer, and
-initQuality() refuses and says so.
-
-The OpenCL implementation of the framework has an option for the
-events of the command queue, and it is on by default. The code behind
-it does not compile against the current headers, in this application
-or in any other, so the build needs
-
-    cmake -DCAAPI_OCL_EVENTS=disable ...
-
 ## Licence
 
 GPL v3. See LICENSE.
