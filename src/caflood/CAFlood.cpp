@@ -1599,9 +1599,19 @@ void CafloodBMI::update()
     //double V_surface_t = computeSurfaceVolume(*s.WD, s.compdomain, s.dx, s.dy);
 
     if (setup.timeGridOut && s.p_timeGrid != nullptr && *s.p_timeGrid != nullptr)
+    {
+        // The threshold is held as a double, but the CA function takes it
+        // as a CA_REAL. On the host the conversion happens in the call; a
+        // device takes the argument by its size and refuses eight bytes
+        // for a four byte one, so it is converted here. The variable is
+        // named because the arguments are taken by reference.
+        CA::Real threshold_wd = static_cast<CA::Real>(*s.p_thresholdDepth);
+
         CA::Execute::function(s.compdomain, timeToThreshold, s.GRID,
                               *s.ELV, *s.WD, *s.PMASK2_raw, *s.OUTFALARMS,
-                              **s.p_timeGrid, s.ignore_wd, *s.p_thresholdDepth, s.t, s.outputNoData);
+                              **s.p_timeGrid, s.ignore_wd, threshold_wd,
+                              s.t, s.outputNoData);
+    }
 
     // A serial reduction over the whole domain used to run here
     // every iteration and its result was never read. Removed.

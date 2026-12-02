@@ -1,0 +1,7 @@
+Platform Name		, Portable Computing Language
+Device Type		, CPU
+Device Number		, 0
+Device CU		, 0
+Warp Size		, 8
+
+CA Function Range	, applyExchange, 1, 1

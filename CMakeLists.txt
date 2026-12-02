@@ -384,6 +384,24 @@ if(WIN32)
   )
 endif()
 
+# --- The same on Linux ---
+# The library is linked by its path in the source tree, which the linker
+# writes into the executable, so a copy of the executable on its own
+# cannot find it. The library is copied next to the executable and the
+# run path is set to the directory the executable is in, so the pair can
+# be moved together, as the Windows build already allows.
+if(UNIX AND NOT APPLE)
+  add_custom_command(TARGET "${CAAPI_APP_EXE}" POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different
+      "${CMAKE_CURRENT_SOURCE_DIR}/extern/swmm5/linux/libswmm5.so"
+      $<TARGET_FILE_DIR:${CAAPI_APP_EXE}>
+  )
+  set_target_properties("${CAAPI_APP_EXE}" PROPERTIES
+      BUILD_RPATH   "$ORIGIN"
+      INSTALL_RPATH "$ORIGIN"
+  )
+endif()
+
 
 
 #MESSAGE("[${CAAPI_IMPL_LIBRARIES}]: CAAPI_IMPL_LIBRARIES")
