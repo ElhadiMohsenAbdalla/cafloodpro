@@ -12,40 +12,6 @@ The coupling is off by default. Without it the program is the surface
 model on its own and behaves as it did before the coupling was added.
 
 
-## Building
-
-The project is an application of the CAAPI framework and is configured
-from the top level of that framework rather than from this directory.
-CMake picks the implementation, which decides whether the CA functions
-are compiled for the CPU with OpenMP or for a device with OpenCL.
-
-The application is built as C++14, which is raised for this target
-alone in its CMakeLists.txt. The framework sets C++11 for everything
-else and nothing outside the application is affected.
-
-Two options belong to this application.
-
-    ENABLE_SWMM6        build the OpenSWMM 6 engine as well as SWMM 5.
-                        Off by default, since the OpenSWMM 6 library is
-                        only distributed for Windows.
-
-    CAFSWMM_KERNEL_EXCHANGE
-                        apply the exchange through a CA function
-                        instead of writing the buffer directly. Needed
-                        by the OpenCL implementation, see Devices.
-
-    CAAPI_GDAL_OPTION   read and write raster formats through GDAL.
-
-The SWMM 5 library is in extern and is linked on both Windows and
-Linux. On Windows swmm5.dll and the Microsoft OpenMP runtime it was
-built against are copied next to the executable after the build. On
-Linux libswmm5.so is linked by its path, so the build tree finds it
-without any further setting.
-
-OpenSWMM 6 is distributed for Windows only. Asking for it elsewhere is
-refused with a warning and the build goes on with SWMM 5.
-
-
 ## Running
 
 The program takes a setup file in CSV form, one parameter per row. The
